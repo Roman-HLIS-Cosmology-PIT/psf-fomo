@@ -24,7 +24,8 @@ from astropy.table import Table, vstack
 from ..io import provenance, read_yaml, write_yaml
 from . import noise as noise_mod
 from . import plotting, storage
-from .psf import (DEFAULT_N_WAVES, SPATIAL_MODES, apply_errors, clip_to_psd, gaussian_kernel,
+from .psf import (DEFAULT_N_WAVES, DEFAULT_NOMINAL_INTERP, SPATIAL_MODES, apply_errors,
+                  clip_to_psd, gaussian_kernel, nominal_interp_name,
                   jitter_kernel, linear_field, make_optical_model, position_profile, optical_profile, random_walk_offsets, timeseries_offsets)
 from .stars import draw_magnitudes, draw_positions, mag_to_flux, sub_pixel_phase
 from .wcs import DEFAULT_DEC, DEFAULT_RA, make_wcs, pointing_coord
@@ -69,8 +70,8 @@ class RomanSimulation:
     Defaults of the other settings: random placement with random sub-pixel phases; magnitude
     18 (AB); no extra aberrations; no dilation or shear; MTF on at scale 1; no aberration
     scatter; no jitter; chromatic PSFs with a flat SED (drawn through the bandpass); Gaussian
-    noise σ = 1 e⁻; simple pixel-scale WCS; Piff's ``'bilinear'`` spatial interpolation of the
-    optical PSF.
+    noise σ = 1 e⁻; simple pixel-scale WCS; Piff's ``'bilinear3'`` spatial interpolation of the
+    optical PSF (3×3 grid of sample PSFs per SCA).
     """
 
     def __init__(self, scas=(1,), n_obs=1, n_stars=1, filter="H158", seed=0, stamp_size=25,
@@ -112,7 +113,8 @@ class RomanSimulation:
             "noise": {"kind": "gaussian", "sigma": 1.0},
             "wcs": {"kind": "simple", "ra": DEFAULT_RA, "dec": DEFAULT_DEC, "pa": None,
                     "date": None},
-            "psf_model": {"spatial_interpolation": "fast", "nominal_interp": "bilinear",
+            "psf_model": {"spatial_interpolation": "fast",
+                          "nominal_interp": DEFAULT_NOMINAL_INTERP,
                           "n_waves": DEFAULT_N_WAVES},
         }
 
@@ -406,7 +408,7 @@ class RomanSimulation:
         self.config["wcs"] = {"kind": kind, "ra": float(ra), "dec": float(dec),
                               "pa": None if pa is None else float(pa), "date": date}
 
-    def set_psf_model(self, spatial_interpolation="fast", nominal_interp="bilinear",
+    def set_psf_model(self, spatial_interpolation="fast", nominal_interp=DEFAULT_NOMINAL_INTERP,
                       n_waves="default"):
         """Set how the optical PSF is evaluated across an SCA and across the bandpass.
 
@@ -420,9 +422,13 @@ class RomanSimulation:
             once per SCA and observation (an effective PSF), so each star is cheap.
             ``'exact'``: ``galsim.roman.getPSF`` at each star's own position (no corner
             blending), summed over the filter per star.
-        nominal_interp : {'bilinear', 'five_point'}
-            Piff option for the corner blending (``'piff'``, ``'fast'``). Default
-            ``'bilinear'`` (four SCA corners).
+        nominal_interp : str
+            Piff's ``nominal_interp`` for the blending of sample-point PSFs (``'piff'``,
+            ``'fast'``): ``'bilinear3'`` (default, Piff's: 3×3 grid), ``'bilinear2'`` (the four
+            SCA corners; Piff's old ``'bilinear'``), ``'triangle2c'``, ``'quadratic2c'`` (old
+            ``'five_point'``), ``'spline3'``, ``'bilinear5'``, or ``'direct'`` (``getPSF`` at
+            each star; only with ``'piff'`` — for ``'fast'`` use ``'exact'``). Ignored by
+            ``'exact'``. Use the same value in the fit (`PiffFitConfig.set_optics`).
         n_waves : int, None or 'default'
             Chromatic PSFs, ``'fast'`` and ``'exact'``: number of wavelengths (≥ 2), evenly
             spaced from the filter's blue to red limit, at which the optical PSF is computed
@@ -433,8 +439,10 @@ class RomanSimulation:
         """
         if spatial_interpolation not in SPATIAL_MODES:
             raise ValueError(f"spatial_interpolation must be one of {SPATIAL_MODES}")
-        if nominal_interp not in ("bilinear", "five_point"):
-            raise ValueError("nominal_interp must be 'bilinear' or 'five_point'")
+        nominal_interp = nominal_interp_name(nominal_interp)
+        if nominal_interp == "direct" and spatial_interpolation == "fast":
+            raise ValueError("nominal_interp='direct' has no sample PSFs for 'fast' mode; use "
+                             "spatial_interpolation='exact' (getPSF at each star) or 'piff'")
         if spatial_interpolation == "piff":
             if n_waves not in ("default", None):
                 raise ValueError("n_waves does not apply to spatial_interpolation='piff' "

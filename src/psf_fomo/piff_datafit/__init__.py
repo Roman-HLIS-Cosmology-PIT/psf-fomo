@@ -18,7 +18,7 @@ Shares only truth-free functions with `psf_fomo.piff_simfit` (``PiffFitConfig``,
 ``residuals``, ``components``, ``plotting``) and the reference solver.
 """
 from .catalog import StarCatalog
-from .fit import PiffDataFit, PiffDataFitResult, attitude_support, load_data_fit
+from .fit import PiffDataFit, PiffDataFitResult, load_data_fit
 from .l2 import L2Image, galsim_filter_name
 from .locus import LocusResult, select_locus
 from .measure import measure_objects
@@ -28,4 +28,4 @@ from .reference import DataReferenceSolver, reference_from_data_fit
 __all__ = ["L2Image", "StarCatalog", "PiffDataFit", "PiffDataFitResult", "load_data_fit",
            "measure_objects", "plot_size_mag", "select_locus", "LocusResult", "plot_locus",
            "DataReferenceSolver",
-           "reference_from_data_fit", "galsim_filter_name", "attitude_support"]
+           "reference_from_data_fit", "galsim_filter_name"]

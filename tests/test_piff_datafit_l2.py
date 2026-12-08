@@ -43,7 +43,7 @@ def test_metadata_and_hdus(l2_file):
 
 def test_missing_uniform_planes(l2_file):
     path = l2_file(uniform=False)
-    with pytest.raises(ValueError, match="--uniform"):
+    with pytest.raises(ValueError, match="uniform_weights=True"):
         open_l2(path)
     assert open_l2(path, variant="standard").hdus["mask"] == 4
 
@@ -72,7 +72,7 @@ def test_check_weights(l2_file):
     good = open_l2(l2_file("bg.fits"), variant="standard")
     assert good.check_weights() == pytest.approx(1.0, abs=1e-5)
     data_based = open_l2(l2_file("err.fits", background_weights=False), variant="standard")
-    with pytest.raises(ValueError, match="--background-weights"):
+    with pytest.raises(ValueError, match="background_weights=True"):
         data_based.check_weights()
     data_based.set_weights("ivar")
     assert data_based.check_weights() is None

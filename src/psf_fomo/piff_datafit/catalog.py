@@ -31,6 +31,7 @@ from astropy.io import fits
 from astropy.table import Table
 
 from ..io import to_plain
+from ..moments.measure import DEFAULT_WMOM_FWHM
 from ..piff_simfit.fitting import DEFAULT_MIN_SEP, make_cuts, select_config
 
 PIFF_ID = "id"          # star id property in Piff (the catalog's id column, renamed)
@@ -103,10 +104,12 @@ class StarCatalog:
         if len(np.unique(ids)) != len(ids):
             raise ValueError(f"column {id_col!r} is not unique")
         self.zero_based = bool(zero_based)
-        self.selection = {"method": "sizemag", "shape_method": "gauss", "options": {}}
+        self.selection = {"method": "sizemag", "shape_method": "wmom",
+                          "shape_weight_fwhm": DEFAULT_WMOM_FWHM, "options": {}}
         self.cuts = dict(DEFAULT_CUTS)
 
-    def select_stars(self, method="sizemag", shape_method="gauss", column=None, use_flag=None,
+    def select_stars(self, method="sizemag", shape_method="wmom",
+                     shape_weight_fwhm=DEFAULT_WMOM_FWHM, column=None, use_flag=None,
                      skip_flag=None, **options):
         """Choose how stars are picked among the detections.
 
@@ -120,13 +123,20 @@ class StarCatalog:
             with bit 1 set).
         shape_method : {'hsm', 'gauss', 'am', 'wmom'}
             Piff's global shape method during the selection (SizeMag sizes, and the
-            shape-based cuts). Default ``'gauss'``. The fit
+            shape-based cuts). Default ``'wmom'``. The fit
             has its own (`PiffFitConfig.set_piff_shape_method`).
+        shape_weight_fwhm : float
+            Weight FWHM for ``'wmom'``, arcsec. Default 0.4. Ignored by the other methods.
         """
         if method not in SELECT_METHODS:
             raise ValueError(f"method must be one of {SELECT_METHODS}")
         if shape_method not in SHAPE_METHODS:
             raise ValueError(f"shape_method must be one of {SHAPE_METHODS}")
+        fwhm = None
+        if shape_method == "wmom":
+            fwhm = float(shape_weight_fwhm)
+            if not fwhm > 0:
+                raise ValueError("wmom needs a positive shape_weight_fwhm (arcsec)")
         if method == "column":
             if column is None or column not in self.table.colnames:
                 raise ValueError("method='column' needs column=<a catalog column>")
@@ -138,7 +148,7 @@ class StarCatalog:
         elif method == "all" and options:
             raise ValueError("method='all' takes no options")
         self.selection = {"method": method, "shape_method": shape_method,
-                          "options": dict(options)}
+                          "shape_weight_fwhm": fwhm, "options": dict(options)}
 
     def select_locus(self, measured, **settings):
         """Select the PSF stars with our stellar-locus selection, replacing Piff's star finder.
@@ -180,8 +190,8 @@ class StarCatalog:
         result = select_locus(measured, **settings)
         chosen = result.selected_ids
         self.table[LOCUS_COLUMN] = np.isin(ids, chosen).astype(int)
-        self.selection = {"method": "locus",
-                          "shape_method": self.selection.get("shape_method", "gauss"),
+        method, fwhm = selection_shape(self.selection)
+        self.selection = {"method": "locus", "shape_method": method, "shape_weight_fwhm": fwhm,
                           "options": {"flag_name": LOCUS_COLUMN, "use_flag": 1},
                           "locus": {"settings": dict(settings), "summary": result.summary,
                                     "ids": chosen}}
@@ -296,7 +306,7 @@ class StarCatalog:
             out["gain"] = np.where(np.isfinite(gain), gain, fallback)
         return out
 
-    def measure(self, image, algorithms=("gauss",), wmom_fwhm=(0.4,), stamp_size=25,
+    def measure(self, image, algorithms=("wmom",), wmom_fwhm=(DEFAULT_WMOM_FWHM,), stamp_size=25,
                 mag_range=None, max_objects=None, preview_selection=False, verbose=0):
         """Moments of every detection on ``image``, before any fit (one row per detection).
 
@@ -306,8 +316,8 @@ class StarCatalog:
 
         Example
         -------
-        >>> t = cat.measure(img, algorithms=("gauss", "wmom"), preview_selection=True)
-        >>> plot_size_mag(t, algorithm="gauss")
+        >>> t = cat.measure(img, preview_selection=True)        # wmom, FWHM 0.4″
+        >>> plot_size_mag(t, algorithm="wmom_0.4")
         """
         from .measure import measure_objects
         return measure_objects(image, self, algorithms, wmom_fwhm, stamp_size, mag_range,
@@ -341,3 +351,16 @@ class StarCatalog:
             cat.table[LOCUS_COLUMN] = np.isin(ids, cat.selection["locus"]["ids"]).astype(int)
         cat.cuts = dict(config["cuts"])
         return cat
+
+
+def selection_shape(selection):
+    """Piff shape method and wmom weight FWHM (arcsec, None otherwise) of a selection.
+
+    Selections saved before the weight was stored have no ``shape_weight_fwhm``; a ``'wmom'``
+    one then uses the default 0.4″. Old ``'gauss'`` selections stay ``'gauss'``.
+    """
+    method = selection.get("shape_method", "gauss")
+    fwhm = selection.get("shape_weight_fwhm")
+    if method == "wmom" and fwhm is None:
+        fwhm = DEFAULT_WMOM_FWHM
+    return method, (fwhm if method == "wmom" else None)

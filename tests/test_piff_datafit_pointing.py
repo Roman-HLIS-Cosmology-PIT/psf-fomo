@@ -1,8 +1,8 @@
 """Telescope pointing of an L2 image: read from the PRIMARY header (or given), saved, rebuilt.
 
 The converter copies ASDF ``meta.pointing`` into PRIMARY (RA_V1, DEC_V1, PA_V3, TARG_RA,
-TARG_DEC, PA_APER; degrees). Orienting RomanOptics by the attitude needs unreleased GalSim and
-Piff changes and is off by default; only that default is tested here.
+TARG_DEC, PA_APER; degrees). Piff's RomanOptics does not use them (it orients the PSF from
+the WCS), and the Piff config written by `PiffDataFit` has no attitude options.
 """
 import pytest
 
@@ -44,12 +44,17 @@ def test_pointing_from_header_and_argument(files):
     assert again.attitude == given.attitude
 
 
-def test_attitude_is_off_by_default(files):
+def test_piff_config_has_no_attitude(files, tmp_path):
     (image, catalog), _ = files
     cat = StarCatalog(catalog)
     cat.select_stars("all")
     cfg = PiffFitConfig()
     cfg.set_optics(mode="pinned")
     fit = PiffDataFit(open_l2(image), cat, cfg)
-    assert fit.use_attitude is False
-    assert fit.attitude() is None    # image has an attitude, RomanOptics is used: still off
+    piff_catalog = cat.piff_table(fit.image)
+    config = fit.piff_config(tmp_path / "catalog.fits", piff_catalog)
+    text = repr(config["psf"])
+    for key in ("boresight", "telescope_pa"):
+        assert key not in text     # the image has an attitude; Piff has no such option
+    assert "image_ext" in config["input"] and "cat_ext" in config["input"]
+    assert not any(key.endswith("_hdu") for key in config["input"])

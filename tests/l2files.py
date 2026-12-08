@@ -20,9 +20,10 @@ def open_l2(path, **kwargs):
 
 
 def roman_wcs(sca=5, pa_deg=0.0):
-    """galsim.roman WCS of one SCA at the repo's default pointing (an observable one)."""
+    """galsim.roman WCS of one SCA at the repo's default pointing (an observable one);
+    ``pa_deg`` is the position angle of the telescope V3 axis (GalSim's ``telescope_PA``)."""
     pointing = galsim.CelestialCoord(DEFAULT_RA * galsim.degrees, DEFAULT_DEC * galsim.degrees)
-    return galsim.roman.getWCS(world_pos=pointing, PA=pa_deg * galsim.degrees,
+    return galsim.roman.getWCS(world_pos=pointing, telescope_PA=pa_deg * galsim.degrees,
                                SCAs=[sca])[sca]
 
 

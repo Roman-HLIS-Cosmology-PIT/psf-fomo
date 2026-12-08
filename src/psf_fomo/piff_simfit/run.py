@@ -295,23 +295,23 @@ class PiffSimFit:
         scas = sim.config["scas"]
         inp = {"dir": str(sim_dir),
                "image_file_name": storage.image_file_name(obs),
-               "image_hdu": scas.index(self.sca) + 1,
+               "image_ext": scas.index(self.sca) + 1,
                "cat_file_name": storage.catalog_file_name(obs),
                "chipnum": self.sca,
                "bandpass": {"type": "RomanBandpass", "name": sim.config["filter"]},
-               "noise": "BKGVAR",
+               "noise": {"type": "ImageHeaderValue", "key": "BKGVAR"},
                "stamp_size": sim.config["stamp_size"],
                "properties": {"sca": self.sca, "obs": int(obs)},
                "property_cols": ["star_id"]}
         wcs = sim.config["wcs"]
         if wcs["kind"] == "simple":
             # HDU 0 primary, 1 STARS, then one HDU per SCA in sorted order (sim.storage).
-            inp.update(cat_hdu=2 + sorted(scas).index(self.sca), x_col="x", y_col="y")
+            inp.update(cat_ext=2 + sorted(scas).index(self.sca), x_col="x", y_col="y")
         else:
-            inp.update(cat_hdu=1, ra_col="ra", dec_col="dec", ra_units="deg",
+            inp.update(cat_ext=1, ra_col="ra", dec_col="dec", ra_units="deg",
                        dec_units="deg", ra=wcs["ra"] / 15.0, dec=wcs["dec"])
         if noise_mod.star_gain(sim.config["noise"]) is not None:
-            inp["gain"] = "GAIN"
+            inp["gain"] = {"type": "ImageHeaderValue", "key": "GAIN"}
         # Chromatic simulation: every star gets its SED (the file saved with the simulation).
         inp.update(storage.piff_sed_input(sim.config["chromatic"]))
         shape = self.fit_config.config["shape_method"]

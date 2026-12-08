@@ -68,6 +68,22 @@ def test_prior_sigma_options():
         cfg.set_optics("free", prior_sigma=-1.0)
 
 
+def test_nominal_interp_names():
+    cfg = PiffFitConfig()
+    assert cfg.piff_config("H158")["components"][0]["nominal_interp"] == "bilinear3"  # Piff's
+    for name in ("direct", "bilinear2", "triangle2c", "quadratic2c", "spline3", "bilinear5"):
+        cfg.set_optics("free", nominal_interp=name)
+        assert cfg.piff_config("H158")["components"][0]["nominal_interp"] == name
+    cfg.set_optics("free", nominal_interp="bilinear")                 # Piff's old names
+    assert cfg.config["optics"]["nominal_interp"] == "bilinear2"
+    old = PiffFitConfig()
+    old.config["optics"]["nominal_interp"] = "five_point"             # as saved earlier
+    assert old.piff_config("H158")["components"][0]["nominal_interp"] == "quadratic2c"
+    with pytest.raises(ValueError, match="nominal_interp"):
+        cfg.set_optics("free", nominal_interp="cubic")
+    piff.PSF.process(cfg.piff_config("H158"))                         # Piff accepts it
+
+
 def test_invalid_settings():
     cfg = PiffFitConfig()
     with pytest.raises(ValueError):

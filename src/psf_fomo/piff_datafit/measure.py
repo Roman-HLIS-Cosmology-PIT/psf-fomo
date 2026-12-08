@@ -25,13 +25,13 @@ from astropy.table import Table
 from ..moments.measure import (ALGORITHMS, DEFAULT_WMOM_FWHM, SIZE_UNITS, algorithm_label,
                                measure_star)
 from ..piff_simfit.fitting import make_logger, piff_shape_method
-from .catalog import PIFF_ID
+from .catalog import PIFF_ID, selection_shape
 
 CATALOG_COLUMNS = ("x", "y", "flux_cat", "mag", "size_cat", "clean")
 MEASURED_KEYS = ("T", "sigma", "e1", "e2", "flux")
 
 
-def measure_objects(image, catalog, algorithms=("gauss",), wmom_fwhm=(DEFAULT_WMOM_FWHM,),
+def measure_objects(image, catalog, algorithms=("wmom",), wmom_fwhm=(DEFAULT_WMOM_FWHM,),
                     stamp_size=25, mag_range=None, max_objects=None, preview_selection=False,
                     verbose=0):
     """Measure every detection of a catalog on its image, before any fit.
@@ -43,7 +43,7 @@ def measure_objects(image, catalog, algorithms=("gauss",), wmom_fwhm=(DEFAULT_WM
     catalog : StarCatalog
         The detections (its selection and cuts are used by ``preview_selection``).
     algorithms : sequence of str
-        Any of ``'hsm'``, ``'am'``, ``'gauss'``, ``'wmom'``. Default ('gauss',).
+        Any of ``'hsm'``, ``'am'``, ``'gauss'``, ``'wmom'``. Default ('wmom',).
     wmom_fwhm : float or sequence of float
         wmom weight FWHM(s), arcsec; each gives its own label ``wmom_<fwhm>``. Default (0.4,).
     stamp_size : int
@@ -77,9 +77,9 @@ def measure_objects(image, catalog, algorithms=("gauss",), wmom_fwhm=(DEFAULT_WM
 
     Example
     -------
-    >>> t = measure_objects(img, cat, algorithms=("gauss", "wmom"), preview_selection=True)
+    >>> t = measure_objects(img, cat, preview_selection=True)    # wmom, FWHM 0.4″
     >>> from psf_fomo.piff_datafit.plotting import plot_size_mag
-    >>> plot_size_mag(t, algorithm="gauss")
+    >>> plot_size_mag(t, algorithm="wmom_0.4")
     """
     unknown = [a for a in algorithms if a not in ALGORITHMS]
     if unknown:
@@ -153,7 +153,7 @@ def _preview(catalog, objects, base, logger):
     """
     from .fit import select_stars
     select = catalog.piff_select()
-    with piff_shape_method(catalog.selection["shape_method"]):
+    with piff_shape_method(*selection_shape(catalog.selection)):
         candidates, stars = select_stars(select, objects, dict(base, select=select), logger,
                                          allow_empty=True)
     if not candidates:

@@ -28,6 +28,29 @@ MTF_BASE_SIGMA = 0.3279  # native pixels
 
 SPATIAL_MODES = ("fast", "piff", "exact")
 
+# Piff RomanOptics ``nominal_interp``: how the PSFs at fixed sample points of an SCA are
+# blended at a star ('direct' = galsim.roman.getPSF at each star, no samples). Piff's default
+# is 'bilinear3' (3×3 grid); 'bilinear' and 'five_point' are Piff's old names, still in
+# settings saved earlier.
+NOMINAL_INTERPS = ("direct", "bilinear2", "triangle2c", "quadratic2c", "bilinear3", "spline3",
+                   "bilinear5")
+DEFAULT_NOMINAL_INTERP = "bilinear3"
+OLD_NOMINAL_INTERPS = {"bilinear": "bilinear2", "five_point": "quadratic2c"}
+
+
+def nominal_interp_name(name):
+    """Current Piff name of a ``nominal_interp`` setting (old names are translated).
+
+    Raises
+    ------
+    ValueError
+        For an unknown name.
+    """
+    name = OLD_NOMINAL_INTERPS.get(name, name)
+    if name not in NOMINAL_INTERPS:
+        raise ValueError(f"nominal_interp must be one of {NOMINAL_INTERPS}, got {name!r}")
+    return name
+
 DEFAULT_N_WAVES = 10
 # Wavelength spacing (nm) of the sum over the filter when n_waves is None.
 EXACT_STEP_NM = 5.0
@@ -175,8 +198,9 @@ class TruthRomanModel(piff.roman.RomanOpticalModel):
         return effective
 
 
-def make_optical_model(filter_name, bandpass, max_zernike, linear, nominal_interp="bilinear",
-                       chromatic=False, sed=None, n_waves=DEFAULT_N_WAVES, extent=14.0):
+def make_optical_model(filter_name, bandpass, max_zernike, linear,
+                       nominal_interp=DEFAULT_NOMINAL_INTERP, chromatic=False, sed=None,
+                       n_waves=DEFAULT_N_WAVES, extent=14.0):
     """Piff's Roman optical model, configured to render truth PSFs.
 
     Parameters
@@ -190,8 +214,10 @@ def make_optical_model(filter_name, bandpass, max_zernike, linear, nominal_inter
     linear : bool
         If True, the extra aberrations vary linearly across each SCA (Piff
         ``aberration_interp='linear'``: a + b x̂ + c ŷ with x̂ = x / n_pix); else constant.
-    nominal_interp : {'bilinear', 'five_point'}
-        How Piff interpolates sample-point PSFs across the SCA. Default ``'bilinear'``.
+    nominal_interp : str
+        How Piff interpolates sample-point PSFs across the SCA, one of `NOMINAL_INTERPS`
+        (old names ``'bilinear'``, ``'five_point'`` are translated). Default ``'bilinear3'``
+        (Piff's default). ``'direct'`` has no sample PSFs, so it needs ``sed=None``.
     chromatic : bool
         If True the optical PSF is chromatic (wavelength-dependent); else it is evaluated at
         the bandpass effective wavelength. Default False.
@@ -208,6 +234,10 @@ def make_optical_model(filter_name, bandpass, max_zernike, linear, nominal_inter
     TruthRomanModel
         A ``piff.roman.RomanOpticalModel`` subclass.
     """
+    nominal_interp = nominal_interp_name(nominal_interp)
+    if nominal_interp == "direct" and sed is not None:
+        raise ValueError("nominal_interp='direct' has no sample PSFs to sum over the filter "
+                         "('fast' mode); use spatial_interpolation='exact' or 'piff'")
     model = TruthRomanModel(
         sed=sed,
         n_waves=n_waves,

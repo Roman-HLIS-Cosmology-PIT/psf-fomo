@@ -33,8 +33,10 @@ def make_wcs(wcs_config, scas):
     wcs_config : dict
         ``{'kind': 'simple', ...}`` for a plain pixel scale (``galsim.roman.pixel_scale``,
         0.11″, identical for every SCA), or ``{'kind': 'roman', 'ra', 'dec', 'pa', 'date'}``
-        for ``galsim.roman.getWCS`` (degrees; ``pa`` None lets GalSim choose; ``date`` an ISO
-        string or None for GalSim's default).
+        for ``galsim.roman.getWCS`` (degrees; ``ra``, ``dec`` = center of the focal plane,
+        ``pa`` = position angle of the telescope V3 axis, GalSim's ``telescope_PA``, None lets
+        GalSim choose the best one for the date; ``date`` an ISO string or None for GalSim's
+        default).
     scas : sequence of int
         SCA numbers.
 
@@ -53,5 +55,5 @@ def make_wcs(wcs_config, scas):
     pa = None if wcs_config["pa"] is None else wcs_config["pa"] * galsim.degrees
     date = (None if wcs_config["date"] is None
             else datetime.datetime.fromisoformat(wcs_config["date"]))
-    wcs = galsim.roman.getWCS(world_pos=pointing, PA=pa, date=date, SCAs=list(scas))
+    wcs = galsim.roman.getWCS(world_pos=pointing, telescope_PA=pa, date=date, SCAs=list(scas))
     return {sca: wcs[sca] for sca in scas}, pointing

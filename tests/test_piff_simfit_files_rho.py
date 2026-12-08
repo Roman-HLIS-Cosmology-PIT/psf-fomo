@@ -24,11 +24,12 @@ def test_file_config_simple_wcs():
     sim = RomanSimulation(scas=[7, 3], n_obs=2)
     config = file_config(sim, sca=3)
     inp = config["input"]
-    assert inp["image_hdu"] == 2              # second SCA in the simulation's list
-    assert inp["cat_hdu"] == 2                # SCA 3 is first in sorted order (after STARS)
+    assert inp["image_ext"] == 2              # second SCA in the simulation's list
+    assert inp["cat_ext"] == 2                # SCA 3 is first in sorted order (after STARS)
     assert (inp["x_col"], inp["y_col"]) == ("x", "y") and "ra_col" not in inp
     assert inp["chipnum"] == 3 and inp["properties"] == {"sca": 3, "obs": 0}
-    assert inp["property_cols"] == ["star_id"] and inp["noise"] == "BKGVAR"
+    assert inp["property_cols"] == ["star_id"]
+    assert inp["noise"] == {"type": "ImageHeaderValue", "key": "BKGVAR"}
     assert "gain" not in inp                  # Gaussian noise: no star shot noise
     # Default cuts (min_sep 2.5″, no S/N cap), as in memory.
     assert config["select"] == {"min_sep": 2.5, "max_snr_weight": 0.0, "reserve_frac": 0.25,
@@ -42,9 +43,9 @@ def test_file_config_roman_wcs_and_gain():
     sim.set_wcs("roman", ra=30.0, dec=-40.0)
     sim.set_noise("roman-L2")
     inp = file_config(sim, sca=5)["input"]
-    assert inp["cat_hdu"] == 1 and inp["ra_col"] == "ra" and "x_col" not in inp
+    assert inp["cat_ext"] == 1 and inp["ra_col"] == "ra" and "x_col" not in inp
     assert inp["ra"] == pytest.approx(2.0) and inp["dec"] == -40.0  # Piff: RA in hours
-    assert inp["gain"] == "GAIN"
+    assert inp["gain"] == {"type": "ImageHeaderValue", "key": "GAIN"}
 
 
 def test_files_mode_needs_one_observation_and_a_folder():

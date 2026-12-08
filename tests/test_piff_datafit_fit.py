@@ -290,10 +290,11 @@ def test_run_without_saving_keeps_nothing(stars_only, tmp_path, monkeypatch):
     assert len(stars) == len(res.table)
 
 
-def test_sizemag_picks_the_stars(stars_and_galaxies, tmp_path):
+@pytest.mark.parametrize("shape_method", ["wmom", "gauss"])   # wmom 0.4″: the default
+def test_sizemag_picks_the_stars(stars_and_galaxies, tmp_path, shape_method):
     image, catalog, objects = stars_and_galaxies
     cat = StarCatalog(catalog)
-    cat.select_stars("sizemag")   # with shape method gauss
+    cat.select_stars("sizemag", shape_method=shape_method)
     cat.set_cuts(clean_only=False)
     res = PiffDataFit(open_l2(image), cat, gaussian_config()).run(save_to=tmp_path)
     is_star = {o["id"]: o["is_star"] for o in objects}

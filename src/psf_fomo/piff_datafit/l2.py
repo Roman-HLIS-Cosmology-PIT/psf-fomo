@@ -104,13 +104,13 @@ class L2Image:
     pointing : dict
         Pointing values found (header, then the ``pointing`` argument), degrees; may be empty.
     attitude : dict or None
-        Telescope attitude for ``galsim.roman.getPSF`` (see the property).
+        Telescope attitude from the pointing (see the property).
 
     Example
     -------
     >>> img = L2Image("r0003201001001001004_0001_wfi05_cal.fits")
     >>> img.check_weights(); img.check_orientation()
-    >>> img.piff_input()["image_hdu"]
+    >>> img.piff_input()["image_ext"]
     """
 
     def __init__(self, path, variant="unif", sca=None, filter_name=None, pointing=None):
@@ -159,11 +159,11 @@ class L2Image:
 
     @property
     def attitude(self):
-        """Telescope attitude for orienting RomanOptics PSFs, or None if not known.
+        """Telescope attitude, or None if not known.
 
         ``{'boresight_ra', 'boresight_dec', 'telescope_pa'}`` in degrees, from ``ra_v1``,
-        ``dec_v1``, ``pa_v3`` of `pointing` (the names of Piff's RomanOptics options; GalSim's
-        ``getPSF(boresight=..., telescope_PA=...)``).
+        ``dec_v1``, ``pa_v3`` of `pointing` (GalSim's ``getPSF(boresight=..., telescope_PA=...)``
+        and ``getWCS``; Piff's RomanOptics does not take them, it orients the PSF from the WCS).
         """
         p = self.pointing
         if not all(k in p for k in ("ra_v1", "dec_v1", "pa_v3")):
@@ -333,7 +333,7 @@ class L2Image:
                 "background_weights=True, or use set_weights('ivar').")
         return ratio
 
-    def check_orientation(self, pa_deg=None, pa_is_fpa=False, strict=True):
+    def check_orientation(self, pa_deg=None, strict=True):
         """Compare this file's pixel frame with ``galsim.roman``'s (Roman's science frame).
 
         Piff's RomanOptics evaluates GalSim's field-dependent aberrations at the star's pixel
@@ -347,11 +347,9 @@ class L2Image:
         Parameters
         ----------
         pa_deg : float, optional
-            Position angle (degrees) of the observation, as ``galsim.roman.getWCS`` expects.
-            Without it only the parity (a mirrored axis) and the pixel scale are checked; with
-            it also the rotation is reported.
-        pa_is_fpa : bool
-            ``pa_deg`` is the focal-plane PA (GalSim's ``PA_is_FPA``). Default False.
+            Position angle (degrees) of the telescope V3 axis (``pa_v3``; GalSim's
+            ``telescope_PA``). Without it only the parity (a mirrored axis) and the pixel scale
+            are checked; with it also the rotation is reported.
         strict : bool
             Raise on a failed check (default). False: warn and return the result (for fits
             that do not use RomanOptics, where the frame does not matter).
@@ -379,8 +377,8 @@ class L2Image:
         pa = (pa_deg if pa_deg is not None else 0.0) * galsim.degrees
         pointing = galsim.CelestialCoord(DEFAULT_RA * galsim.degrees,
                                          DEFAULT_DEC * galsim.degrees)
-        roman = galsim.roman.getWCS(world_pos=pointing, PA=pa, SCAs=[self.sca],
-                                    PA_is_FPA=pa_is_fpa)[self.sca]
+        roman = galsim.roman.getWCS(world_pos=pointing, telescope_PA=pa,
+                                    SCAs=[self.sca])[self.sca]
         n = galsim.roman.n_pix
         j_roman = roman.local(galsim.PositionD((n + 1) / 2, (n + 1) / 2)).jacobian().getMatrix()
         scale = float(np.sqrt(abs(np.linalg.det(j_file))))
@@ -442,13 +440,13 @@ class L2Image:
         Returns
         -------
         dict
-            ``image_file_name`` (absolute), ``image_hdu``, ``weight_hdu``, ``badpix_hdu``,
+            ``image_file_name`` (absolute), ``image_ext``, ``weight_ext``, ``badpix_ext``,
             ``sky`` (only if ≠ 0), ``chipnum`` = SCA, ``properties`` {``sca``}, ``bandpass``.
             The catalog part and the per-star gain (``gain_col``) are added by `PiffDataFit`.
         """
         path = self.path if image_file is None else Path(image_file).resolve()
-        out = {"image_file_name": str(path), "image_hdu": self.hdus["image"],
-               "weight_hdu": self.hdus["ivar"], "badpix_hdu": self.hdus["mask"],
+        out = {"image_file_name": str(path), "image_ext": self.hdus["image"],
+               "weight_ext": self.hdus["ivar"], "badpix_ext": self.hdus["mask"],
                "chipnum": self.sca, "properties": {"sca": self.sca},
                "bandpass": {"type": "RomanBandpass", "name": self.filter_name}}
         if self.sky != 0:

@@ -100,7 +100,7 @@ def test_subsets(mixed):
     img = open_l2(image)
     t = cat.measure(img, mag_range=(17.0, 18.5))
     assert len(t) > 0 and np.all((t["mag"] >= 17.0) & (t["mag"] <= 18.5))
-    assert "candidate" not in t.colnames and "T_gauss" in t.colnames
+    assert "candidate" not in t.colnames and "T_wmom_0.4" in t.colnames   # default: wmom 0.4″
     t10 = cat.measure(img, max_objects=10)
     full = np.sort(np.asarray(cat.piff_table()["flux_cat"]))[::-1]
     np.testing.assert_allclose(np.sort(np.asarray(t10["flux_cat"]))[::-1], full[:10])
@@ -118,3 +118,24 @@ def test_plots(measured):
         plot_size_mag(measured, mag="measured")
     with pytest.raises(ValueError, match="not in the table"):
         plot_size_mag(measured, algorithm="hsm")
+
+
+def test_selection_shape_defaults_to_wmom():
+    from astropy.table import Table
+    from psf_fomo.piff_datafit.catalog import selection_shape
+    table = Table({"id": [1, 2], "x": [10.0, 20.0], "y": [10.0, 20.0],
+                   "flux_auto": [1.0, 2.0], "r50": [1.5, 1.5], "clean": [True, True]})
+    cat = StarCatalog(table)
+    assert selection_shape(cat.selection) == ("wmom", 0.4)          # new catalog
+    cat.select_stars("all")
+    assert selection_shape(cat.selection) == ("wmom", 0.4)
+    cat.select_stars("all", shape_method="wmom", shape_weight_fwhm=0.6)
+    assert selection_shape(cat.selection) == ("wmom", 0.6)
+    cat.select_stars("all", shape_method="gauss")
+    assert selection_shape(cat.selection) == ("gauss", None)
+    with pytest.raises(ValueError, match="positive"):
+        cat.select_stars("all", shape_weight_fwhm=0)
+    # Selections saved before the weight was stored keep their method.
+    assert selection_shape({"shape_method": "gauss"}) == ("gauss", None)
+    assert selection_shape({"shape_method": "wmom"}) == ("wmom", 0.4)
+    assert StarCatalog.from_config(cat.config(), table=table).selection == cat.selection

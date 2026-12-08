@@ -38,10 +38,17 @@ def test_simulation_sed_settings():
 def test_psf_model_settings():
     sim = RomanSimulation()
     assert sim.config["psf_model"] == {"spatial_interpolation": "fast",       # defaults
-                                       "nominal_interp": "bilinear", "n_waves": 10}
+                                       "nominal_interp": "bilinear3", "n_waves": 10}
     sim.set_psf_model("exact", n_waves=5)
     assert sim.config["psf_model"] == {"spatial_interpolation": "exact",
-                                       "nominal_interp": "bilinear", "n_waves": 5}
+                                       "nominal_interp": "bilinear3", "n_waves": 5}
+    sim.set_psf_model(nominal_interp="five_point")                  # Piff's old name
+    assert sim.config["psf_model"]["nominal_interp"] == "quadratic2c"
+    sim.set_psf_model("piff", nominal_interp="direct")
+    with pytest.raises(ValueError, match="exact"):
+        sim.set_psf_model("fast", nominal_interp="direct")          # no sample PSFs
+    with pytest.raises(ValueError, match="nominal_interp"):
+        sim.set_psf_model(nominal_interp="cubic")
     sim.set_psf_model(n_waves=None)                                 # every 5 nm
     assert sim.config["psf_model"]["n_waves"] is None
     sim.set_psf_model("piff")                                       # always exact in wavelength
@@ -69,6 +76,7 @@ def test_truth_model_per_mode():
     old = RomanSimulation().config
     old["psf_model"] = {"nominal_interp": "bilinear", "n_waves": 5}  # saved before the modes
     assert _Truth(old).spatial == "piff" and _Truth(old).model.n_waves is None
+    assert _Truth(old).model.nominal_interp == "bilinear2"         # Piff's old name, translated
 
 
 def test_band_weights_integrate_linear_functions_exactly():

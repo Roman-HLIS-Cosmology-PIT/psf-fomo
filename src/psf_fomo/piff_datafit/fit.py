@@ -2,7 +2,7 @@
 
 One exposure of one SCA per fit. The run follows ``piff.config.process`` step by step (Piff's
 own Input → Select → PSF → fit), so that the star selection and the fit can use different
-shape methods (SizeMag needs ``gauss`` on native stamps) and the outcome of each selection
+shape methods (selection: wmom, FWHM 0.4″, by default) and the outcome of each selection
 stage is kept:
 
 1. checks of the image (`L2Image.check_weights`, ``check_orientation``, ``check_finite``);
@@ -13,13 +13,8 @@ stage is kept:
 
 ``piff.yaml`` also runs with Piff's ``piffify`` (one shape method for selection and fit there).
 
-Telescope attitude (`PiffDataFit.set_attitude`, experimental, off by default): with a RomanOptics
-model and an image whose pointing is known (`L2Image.attitude`), the boresight and V3
-position angle are written into the RomanOptics config (``boresight_ra``, ``boresight_dec``,
-``telescope_pa``, degrees), so GalSim orients the optical PSF from the telescope attitude
-instead of the WCS. This needs a GalSim whose ``roman.getPSF`` takes ``boresight`` /
-``telescope_PA`` and a Piff whose RomanOptics takes these options; neither is in a GalSim or
-Piff release yet. `attitude_support` reports what the installed versions lack.
+RomanOptics orients the optical PSF from the image WCS (GalSim ``getPSF(wcs=...)``); Piff has
+no option to pass the telescope attitude instead.
 
 Example
 -------
@@ -33,10 +28,8 @@ Example
 >>> res.fit_summary["chisq_dof"], res.summary(), res.moment_summary()
 """
 import copy
-import inspect
 import tempfile
 import time
-import warnings
 from pathlib import Path
 
 import numpy as np
@@ -58,7 +51,7 @@ from ..piff_simfit.fitting import fit_summary, make_logger, piff_shape_method
 from ..piff_simfit.residuals import (MODEL_OS_SIZE, fit_sed, model_moments, moment_residuals,
                                      moment_summary, sca_grid)
 from . import diagnostics
-from .catalog import PIFF_ID, StarCatalog
+from .catalog import PIFF_ID, StarCatalog, selection_shape
 from .l2 import FIT_COPY_NAME, L2Image
 
 DATA_COMPARISONS = ("data", "model_os")
@@ -97,7 +90,6 @@ class PiffDataFit:
         self.reserve = {"frac": 0.0, "seed": 0}
         self.diagnostics = copy.deepcopy(DEFAULT_DIAGNOSTICS)
         self.verbose = 0
-        self.use_attitude = False
         self.sed = sed_setting("flat")
 
     def set_sed(self, sed="flat", wave_type="nm", flux_type="fphotons"):
@@ -121,59 +113,6 @@ class PiffDataFit:
         if sed is not None and not isinstance(sed, galsim.SED) and sed != "flat":
             sed = str(Path(sed).resolve())        # Piff reads it from the fit folder
         self.sed = sed_setting(sed, bandpass, wave_type, flux_type)
-
-    def set_attitude(self, use=False):
-        """Whether RomanOptics is oriented by the telescope attitude (see the module docstring).
-
-        Experimental: needs GalSim and Piff changes that are not released yet
-        (`attitude_support` lists what the installed versions lack). Off unless set here.
-
-        Parameters
-        ----------
-        use : {False, 'auto', True}
-            False (default): never (GalSim orients the PSF from the WCS). ``'auto'``: use it
-            when the model has RomanOptics, the image's attitude is known and the installed
-            GalSim and Piff support it; otherwise (warning if only the software is missing) the
-            WCS orientation. True: require it (`run` raises if it cannot be used).
-        """
-        if use != "auto" and not isinstance(use, bool):
-            raise ValueError("use must be 'auto', True or False")
-        self.use_attitude = use
-
-    def attitude(self, warn=True):
-        """The attitude this run passes to RomanOptics, or None (WCS orientation).
-
-        Returns
-        -------
-        dict or None
-            ``boresight_ra``, ``boresight_dec``, ``telescope_pa`` (degrees).
-
-        Raises
-        ------
-        ValueError, RuntimeError
-            With ``set_attitude(True)``: no attitude for the image, or no support in the
-            installed GalSim / Piff.
-        """
-        if self.use_attitude is False or not uses_roman_optics(
-                self.fit_config.piff_config(self.image.filter_name)):
-            return None
-        values = self.image.attitude
-        if values is None:
-            if self.use_attitude is True:
-                raise ValueError(f"set_attitude(True), but {self.image.path.name} has no "
-                                 "RA_V1, DEC_V1, PA_V3 in its PRIMARY header; pass "
-                                 "L2Image(..., pointing=meta.pointing)")
-            return None
-        missing = attitude_support()
-        if missing:
-            message = "orienting RomanOptics by the telescope attitude needs " + " and ".join(
-                missing)
-            if self.use_attitude is True:
-                raise RuntimeError(message)
-            if warn:
-                warnings.warn(message + "; the PSF is oriented from the WCS instead")
-            return None
-        return dict(values)
 
     def set_stamp_size(self, size=25):
         """Stamp side in native pixels (Piff's ``stamp_size``). Default 25."""
@@ -259,9 +198,6 @@ class PiffDataFit:
         select.update(reserve_frac=self.reserve["frac"], seed=self.reserve["seed"])
         shape = self.fit_config.config["shape_method"]
         psf = self.fit_config.piff_config(self.image.filter_name)
-        attitude = self.attitude(warn=False)
-        if attitude is not None:
-            add_attitude(psf, attitude)
         if needs_star_seds(psf):
             if self.sed is None:
                 raise ValueError("the Piff model is chromatic (RomanOptics, chromatic=True) "
@@ -280,8 +216,7 @@ class PiffDataFit:
         return {"name": self.name, "sca": self.image.sca, "image": self.image.config(),
                 "catalog": self.catalog.config(), "stamp_size": self.stamp_size,
                 "reserve": dict(self.reserve), "diagnostics": copy.deepcopy(self.diagnostics),
-                "fit": copy.deepcopy(self.fit_config.config), "attitude": self.use_attitude,
-                "sed": copy.deepcopy(self.sed)}
+                "fit": copy.deepcopy(self.fit_config.config), "sed": copy.deepcopy(self.sed)}
 
     def run(self, save_to=None):
         """Check the image, select stars, fit, compute the diagnostics, and save if asked.
@@ -396,12 +331,9 @@ class PiffDataFit:
         # (GalSim's aberration field at the star's pixel position), and with a GalSim from
         # before its science-frame update every L2 file is mirrored. The result is kept in
         # the checks.
-        attitude = self.attitude()      # first: set_attitude(True) fails before any work
         checks = {"weights_ratio": self.image.check_weights(),
                   "orientation": self.image.check_orientation(strict=False),
-                  "nonfinite": self.image.check_finite(),
-                  "attitude": {"requested": self.use_attitude, "used": attitude is not None,
-                               "values": attitude}}
+                  "nonfinite": self.image.check_finite()}
         image_file = self.image.write_fit_copy(folder / FIT_COPY_NAME)
         piff_catalog = self.catalog.piff_table(self.image, self.stamp_size)
         catalog_file = folder / "catalog.fits"
@@ -417,7 +349,7 @@ class PiffDataFit:
         """Piff's Input and Select, and the PSF with its context (not yet fitted)."""
         objects, wcs, pointing, bandpass = piff.Input.process(
             copy.deepcopy(config["input"]), copy.deepcopy(config), logger=logger)
-        with piff_shape_method(self.catalog.selection["shape_method"]):
+        with piff_shape_method(*selection_shape(self.catalog.selection)):
             candidates, stars = select_stars(config["select"], objects, config, logger)
         psf = piff.PSF.process(copy.deepcopy(config["psf"]), logger=logger)
         psf.set_context(wcs, pointing, bandpass)
@@ -463,7 +395,7 @@ def piff_input_config(image, catalog, catalog_file, piff_catalog, stamp_size=25,
     dict
     """
     inp = image.piff_input(image_file)
-    inp.update(cat_file_name=str(Path(catalog_file).resolve()), cat_hdu=1, x_col="x",
+    inp.update(cat_file_name=str(Path(catalog_file).resolve()), cat_ext=1, x_col="x",
                y_col="y", stamp_size=int(stamp_size),
                property_cols=catalog.property_cols(piff_catalog))
     if "gain" in piff_catalog.colnames:
@@ -515,51 +447,6 @@ def solve_mean_interps(psf, stars):
                                            reconstruct_params=leaf.model.reconstruct_params)
             fit = [s for s in stars if not s.is_reserve and not s.is_flagged]
     return stars
-
-
-def uses_roman_optics(psf_config):
-    """True if a Piff ``psf`` config dict contains a ``RomanOptics`` component."""
-    if isinstance(psf_config, dict):
-        return (psf_config.get("type") == "RomanOptics"
-                or any(uses_roman_optics(v) for v in psf_config.values()))
-    if isinstance(psf_config, (list, tuple)):
-        return any(uses_roman_optics(v) for v in psf_config)
-    return False
-
-
-def add_attitude(psf_config, attitude):
-    """Add the attitude options to every ``RomanOptics`` block of a Piff ``psf`` config, in place."""
-    if isinstance(psf_config, dict):
-        if psf_config.get("type") == "RomanOptics":
-            psf_config.update(attitude)
-        for value in psf_config.values():
-            add_attitude(value, attitude)
-    elif isinstance(psf_config, (list, tuple)):
-        for value in psf_config:
-            add_attitude(value, attitude)
-
-
-def attitude_support():
-    """What the installed software lacks for attitude-oriented RomanOptics (empty: nothing).
-
-    GalSim: ``galsim.roman.getPSF`` must accept ``boresight`` and ``telescope_PA``. Piff:
-    RomanOptics must accept ``boresight_ra``, ``boresight_dec``, ``telescope_pa``.
-
-    Returns
-    -------
-    list of str
-    """
-    import galsim.roman
-    from piff.roman.roman_psf import RomanOpticalModel
-
-    missing = []
-    if not {"boresight", "telescope_PA"} <= set(inspect.signature(galsim.roman.getPSF).parameters):
-        missing.append("a GalSim whose roman.getPSF takes boresight and telescope_PA")
-    piff_options = set(inspect.signature(RomanOpticalModel.__init__).parameters)
-    if not {"boresight_ra", "boresight_dec", "telescope_pa"} <= piff_options:
-        missing.append("a Piff whose RomanOptics takes boresight_ra, boresight_dec, "
-                       "telescope_pa")
-    return missing
 
 
 def select_stars(select_config, objects, base, logger, allow_empty=False):
@@ -621,9 +508,7 @@ class PiffDataFitResult:
         Software versions and creation time.
     checks : dict
         Image checks: ``weights_ratio``, ``orientation``, ``nonfinite`` (``total``:
-        non-finite pixels, cleaned in the working copy; ``unmasked``: of those, not masked),
-        ``attitude`` (``requested``: `PiffDataFit.set_attitude` setting; ``used``: RomanOptics was
-        oriented by the attitude; ``values``: the values passed, degrees, or None).
+        non-finite pixels, cleaned in the working copy; ``unmasked``: of those, not masked).
     selection : astropy.table.Table
         Every detection with ``on_image``, ``candidate``, ``star`` (see `selection_table`).
     moments : astropy.table.Table or None

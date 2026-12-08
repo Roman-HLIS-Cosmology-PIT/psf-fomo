@@ -27,7 +27,8 @@ import numpy as np
 import galsim.roman
 
 from ..io import read_yaml, write_yaml
-from ..sim.psf import MTF_BASE_SIGMA, MTF_REL_SIGMAS, MTF_WEIGHTS
+from ..sim.psf import (DEFAULT_NOMINAL_INTERP, MTF_BASE_SIGMA, MTF_REL_SIGMAS, MTF_WEIGHTS,
+                       nominal_interp_name)
 
 OPTICS_MODES = ("free", "pinned")
 KERNEL_KINDS = ("signed", "blur", "gaussian")
@@ -49,7 +50,7 @@ class PiffFitConfig:
     through YAML (`to_yaml`, `from_yaml`).
 
     Defaults: free RomanOptics with Piff's defaults (Z4–Z22, prior σ 0.05 waves, constant per
-    SCA, bilinear) but monochromatic (``chromatic=False``), fixed MTF on, no kernel, no PixelGrid, no outlier rejection, Piff's
+    SCA, nominal_interp bilinear3) but monochromatic (``chromatic=False``), fixed MTF on, no kernel, no PixelGrid, no outlier rejection, Piff's
     iteration defaults (max_iter 30, min_iter 2, chisq_thresh 0.1), Piff's shape method
     ``'hsm'``.
     """
@@ -57,8 +58,8 @@ class PiffFitConfig:
     def __init__(self):
         self.config = {
             "optics": {"mode": "free", "max_zernike": 22, "prior_sigma": 0.05,
-                       "aberration_interp": "constant", "nominal_interp": "bilinear",
-                       "chromatic": False},
+                       "aberration_interp": "constant",
+                       "nominal_interp": DEFAULT_NOMINAL_INTERP, "chromatic": False},
             "mtf": True,
             "kernel": None,
             "pixelgrid": None,
@@ -69,7 +70,8 @@ class PiffFitConfig:
         }
 
     def set_optics(self, mode="free", max_zernike=22, prior_sigma=0.05,
-                   aberration_interp="constant", nominal_interp="bilinear", chromatic=False):
+                   aberration_interp="constant", nominal_interp=DEFAULT_NOMINAL_INTERP,
+                   chromatic=False):
         """Configure the Piff ``RomanOptics`` component (always present).
 
         Parameters
@@ -87,9 +89,12 @@ class PiffFitConfig:
         aberration_interp : {'constant', 'linear', 'global'}
             Piff option: one vector per SCA, a linear field a + b x̂ + c ŷ per SCA, or one
             vector shared by all SCAs. Default ``'constant'``.
-        nominal_interp : {'bilinear', 'five_point'}
-            Piff option for the spatial interpolation of the sample-point PSFs. Use the same as
-            the simulation (default ``'bilinear'``).
+        nominal_interp : str
+            Piff option for the spatial interpolation of the sample-point PSFs: ``'direct'``,
+            ``'bilinear2'``, ``'triangle2c'``, ``'quadratic2c'``, ``'bilinear3'`` (default,
+            Piff's), ``'spline3'``, ``'bilinear5'``; Piff's old names ``'bilinear'`` and
+            ``'five_point'`` are translated to ``'bilinear2'`` and ``'quadratic2c'``. Use the
+            same as the simulation.
         chromatic : bool or None
             Piff's ``chromatic`` option. False (default): the PSF at the bandpass's effective
             wavelength. True: the PSF integrated over the bandpass with each star's SED (every
@@ -103,8 +108,7 @@ class PiffFitConfig:
             raise ValueError("max_zernike must be in 4..22")
         if aberration_interp not in ("constant", "linear", "global"):
             raise ValueError("aberration_interp must be 'constant', 'linear' or 'global'")
-        if nominal_interp not in ("bilinear", "five_point"):
-            raise ValueError("nominal_interp must be 'bilinear' or 'five_point'")
+        nominal_interp = nominal_interp_name(nominal_interp)
         if prior_sigma is not None:
             values = np.atleast_1d(np.asarray(prior_sigma, dtype=float))
             if values.ndim != 1 or len(values) not in (1, max_zernike - 3):
@@ -306,7 +310,8 @@ class PiffFitConfig:
                   "max_zernike": PINNED_MAX_ZERNIKE if pinned else o["max_zernike"],
                   "aberration_prior_sigma": PINNED_PRIOR_SIGMA if pinned else o["prior_sigma"],
                   "aberration_interp": o["aberration_interp"],
-                  "nominal_interp": o["nominal_interp"]}
+                  # Settings saved earlier may hold Piff's old names.
+                  "nominal_interp": nominal_interp_name(o["nominal_interp"])}
         # Not set: Piff's own default applies. (Settings saved before this option existed
         # have no key; they were always written with chromatic False.)
         if o.get("chromatic") is not None:

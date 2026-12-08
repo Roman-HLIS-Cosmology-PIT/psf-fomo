@@ -6,13 +6,15 @@ development and may be updated with high cadence
 
 ## Installation
 
-psf-fomo needs Python ≥ 3.10, as well as GalSim and Piff. To use with most
-up-to-date versions of these codes, consider using the main branch of GalSim and Piff until a new
-tagged version with current changes is released. The Roman module has been updated in GalSim's main branch
-and contains a flip to the image that is not in v2.8.5 of the code.
-Piff has also had some additions that may not be included in the latest tagged version that are used here.
-If using this on real Roman data, beware that changes to both GalSim and Piff are ongoing. As these codebases develop,
-the code here may also change accordingly. 
+psf-fomo needs Python ≥ 3.10, as well as GalSim and Piff. This branch (`roman_cycle10`) needs
+the `roman_cycle10` branches of GalSim and Piff (the Cycle 10 Roman reference data, Piff's
+`RomanFiles` input for L2 ASDF files). GalSim's Roman data are installed separately, once:
+```
+pip install crds asdf-astropy "asdf-transform-schemas>=0.6"
+galsim_download_roman -d <folder for the Roman data>
+```
+If using this on real Roman data, beware that changes to both GalSim and Piff are ongoing. As
+these codebases develop, the code here may also change accordingly.
 
 1. If you want to create an new environment with the needed
  dependencies, you can use:
@@ -73,6 +75,17 @@ the code here may also change accordingly.
   reference optimum.
 - Synthetic L2 files from simulations, to try the workflow without real data.
 
+**Piff runs on whole exposures** (`psf_fomo.piff_run`)
+- Piff configs for HLIS PIT ffov files (all SCAs in one FITS file) and SOC L2 ASDF files
+  (one per SCA), per-SCA or joint fits; runs equivalent to Piff's `piffify`, the initial
+  model before fitting, and `.piff` files read back with their stars. SOC files need
+  `asdf`, `gwcs` and `sep` (in `.[utils]`).
+- Star catalogs of a whole exposure (detection on every SCA, PSF-star flags for Piff) and
+  plots of the model vs the data (mean and per-SCA residual stamps, moment residuals across
+  the focal plane), for the initial or the fitted model.
+- Plain Piff configs and SLURM scripts: [`examples/piff/`](examples/piff/README.md); the
+  same configs used through psf-fomo: [`examples/psf_fomo/`](examples/psf_fomo/README.md).
+
 **Helpers for real data** (`psf_fomo.utils`)
 - Conversion of calibrated Roman ASDF files (local, URL or open product) to the FITS layout
   used above, with uniform-weight images and background-only weights.
@@ -80,9 +93,8 @@ the code here may also change accordingly.
 - Optional dependencies (asdf, roman_datamodels, gwcs, sep, astroquery, …):
   `pip install ".[utils]"`.
 
-Features marked **experimental** in the documentation (telescope-attitude orientation,
-the stellar-locus selection, `PiffDataFit.initialize`, the signed kernel `GaussianMoments`)
-are still being tested.
+Features marked **experimental** in the documentation (the stellar-locus selection,
+`PiffDataFit.initialize`, the signed kernel `GaussianMoments`) are still being tested.
 
 ## Documentation
 
@@ -90,7 +102,8 @@ are still being tested.
   the simulated PSF, fitting conventions.
 - [`docs/sim.md`](docs/sim.md), [`docs/moments.md`](docs/moments.md),
   [`docs/piff_simfit.md`](docs/piff_simfit.md),
-  [`docs/piff_datafit.md`](docs/piff_datafit.md), [`docs/utils.md`](docs/utils.md): usage
+  [`docs/piff_datafit.md`](docs/piff_datafit.md), [`docs/piff_run.md`](docs/piff_run.md),
+  [`docs/utils.md`](docs/utils.md): usage
   of each module.
 - [`CHANGELOG.md`](CHANGELOG.md): changes between versions.
 

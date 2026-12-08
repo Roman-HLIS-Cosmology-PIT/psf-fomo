@@ -224,13 +224,18 @@ def load_exposure(exposure, background_config=None):
                 background_config=background_config)
 
 
-def measure_sources(exposure, detection_config=None, kron_factor=2.5, min_radius=1.75):
+def measure_sources(exposure, detection_config=None, kron_factor=2.5, min_radius=1.75,
+                    to_world=None):
     """Detect sources and measure the masked AUTO (Kron) flux and half-light radius.
 
     Parameters
     ----------
     exposure : dict
-        `load_exposure` output.
+        `load_exposure` output (``image``, ``variance``, ``mask``, ``header``, ``name``,
+        ``sky``, ``sky_recomputed``, ``background_config``).
+    to_world : callable, optional
+        ``to_world(x, y)`` → (ra, dec) in degrees for zero-based pixel positions. Default:
+        the WCS of ``exposure['header']``.
     detection_config : dict, optional
         Overrides of `DEFAULT_DETECTION_CONFIG` (``sep.extract``); ``thresh`` is in units of
         the background σ.
@@ -323,7 +328,10 @@ def measure_sources(exposure, detection_config=None, kron_factor=2.5, min_radius
         catalog[name] = values
     catalog["snr_auto_bkg"] = np.divide(flux, flux_error, out=np.full(n_sources, np.nan),
                                         where=flux_error > 0)
-    ra, dec = WCS(exposure["header"]).all_pix2world(x, y, 0)
+    if to_world is None:
+        ra, dec = WCS(exposure["header"]).all_pix2world(x, y, 0)
+    else:
+        ra, dec = to_world(x, y)
     catalog["ra_deg"] = ra
     catalog["ra_deg"].unit = "deg"
     catalog["dec_deg"] = dec

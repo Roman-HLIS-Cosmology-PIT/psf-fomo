@@ -8,9 +8,8 @@ summary), `piff_simfit.residuals` (`'data'` and `'model_os'` moments, `model_mom
 
 Contents: `L2Image`, `StarCatalog`, `PiffDataFit` → `PiffDataFitResult`, reference optimum with
 fitted centers. Not included: Gaia cross-match, source detection, per-star local sky,
-several exposures per fit. **Experimental**: telescope-attitude orientation
-(`set_attitude`), the stellar-locus selection (`select_locus`) and
-`PiffDataFit.initialize`.
+several exposures per fit. **Experimental**: the stellar-locus selection (`select_locus`)
+and `PiffDataFit.initialize`.
 
 ## Quick start
 
@@ -20,7 +19,7 @@ from psf_fomo.piff_datafit import L2Image, StarCatalog, PiffDataFit, load_data_f
 
 img = L2Image("exp_wfi05.fits")                  # SCI_UNIF, model Poisson weights, SKYBKG
 cat = StarCatalog("exp_wfi05_det.fits")          # SEP catalog, 0-based x, y
-cat.select_stars("sizemag")                      # Piff SizeMag (gauss); or "all", "column"
+cat.select_stars("sizemag")                      # Piff SizeMag (wmom 0.4″); or "all", "column"
 cat.set_cuts(clean_only=True, min_snr=50, min_sep=2.0, max_mask_pixels=0)
 
 cfg = PiffFitConfig(); cfg.set_optics("free"); cfg.add_kernel("blur"); cfg.add_pixelgrid(5)
@@ -127,8 +126,8 @@ img.pointing, img.attitude             # pointing from the header (degrees); att
   `res.checks['orientation']`: only RomanOptics depends on the pixel frame) (the local
   scale varies by a few % across the focal plane through field distortion, e.g. ≈ 0.107″ at a
   corner of SCA 5, so it is a sanity check for a wrong WCS, not a precision test). With
-  `pa_deg` it also reports the rotation; a pure 180° rotation of the pixel frame is visible
-  only that way.
+  `pa_deg` (position angle of the telescope V3 axis, `pa_v3`; GalSim's `telescope_PA`) it also
+  reports the rotation; a pure 180° rotation of the pixel frame is visible only that way.
 - **Coordinates**: GalSim / FITS, pixel centers at 1 … 4088 (the detection catalog's 0-based
   x, y are shifted by +1 when the Piff catalog is written).
 - **Pointing**: `img.pointing` holds the PRIMARY keys `RA_V1`, `DEC_V1`, `PA_V3`, `TARG_RA`,
@@ -136,8 +135,8 @@ img.pointing, img.attitude             # pointing from the header (degrees); att
   files converted without them, pass the ASDF dict: `L2Image(path, pointing=meta_pointing)`
   (its values replace the header's; other keys are ignored). `img.attitude` =
   `{'boresight_ra', 'boresight_dec', 'telescope_pa'}` from `ra_v1`, `dec_v1`, `pa_v3`, or
-  None; `PiffDataFit` uses it to orient RomanOptics (*Telescope attitude*, below). The pointing
-  is saved with the image config.
+  None (recorded only; RomanOptics is oriented from the WCS, see below). The pointing is saved
+  with the image config.
 
 ## Pixel frame
 
@@ -180,11 +179,13 @@ flux_col="flux_auto", size_col="r50", clean_col="clean", extra_cols=())`.
 - **All detections go to Piff** as input objects, so `min_sep` sees every neighbor
   (galaxies and unclean objects included). Piff skips objects whose stamp is not fully on the
   image or is fully masked.
-- **Star selection** `select_stars(method, shape_method="gauss", ...)`:
+- **Star selection** `select_stars(method, shape_method="wmom", shape_weight_fwhm=0.4, ...)`:
   - `"sizemag"` (default): Piff's `SizeMag` (stellar locus in size vs magnitude); options
     `impurity`, `fit_order`, `num_iter`, `initial_select` are passed to Piff. It measures every
-    object with Piff's global shape method, `gauss` by default here. The fit has its own
-    shape method (`PiffFitConfig.set_piff_shape_method`).
+    object with Piff's global shape method, `wmom` with a 0.4″ FWHM weight by default here
+    (`shape_method="gauss"` etc. to change it). The fit has its own shape method
+    (`PiffFitConfig.set_piff_shape_method`). Selections saved before this default keep their
+    method (`gauss`).
   - `"all"`: every detection.
   - `"column"`: a flag column (`column=`, `use_flag=` / `skip_flag=` as Piff's `Flag`).
 - **Choosing `min_sep`**: a neighbor inside the stamp puts light no single-star model can
@@ -218,9 +219,11 @@ from psf_fomo.piff_datafit import L2Image, StarCatalog, plot_size_mag
 img = L2Image("exp_wfi05.fits")
 cat = StarCatalog("exp_wfi05_det.fits")
 cat.select_stars("sizemag"); cat.set_cuts(min_snr=50, min_sep=2.5)
-t = cat.measure(img, algorithms=("gauss", "wmom"), wmom_fwhm=(0.4, 0.6),
-                preview_selection=True)            # mag_range=(18, 22), max_objects=5000
-plot_size_mag(t, algorithm="gauss")                # size T [arcsec²] vs catalog magnitude
+t = cat.measure(img, preview_selection=True)       # default algorithms=("wmom",), wmom_fwhm=(0.4,)
+                                                   # mag_range=(18, 22), max_objects=5000
+plot_size_mag(t, algorithm="wmom_0.4")             # size T [arcsec²] vs catalog magnitude
+t2 = cat.measure(img, algorithms=("gauss", "wmom"), wmom_fwhm=(0.4, 0.6))
+plot_size_mag(t2, algorithm="gauss")
 plot_size_mag(t, algorithm="wmom_0.4", mag="measured", size="sigma")
 plot_size_mag(t)                                   # the catalog's own size (r50)
 ```
@@ -321,15 +324,15 @@ Steps; each star ends with one `reason`:
 `PiffDataFit(image, catalog, fit_config, name=None)`; `set_stamp_size(25)`,
 `set_reserve(frac, seed)` (Piff's `reserve_frac`), `set_diagnostics(...)` (as the simulation
 module, comparisons `'data'` and `'model_os'` only), `set_verbose(level)`,
-`set_sed("flat" | file | galsim.SED | None)` (the SED of every star, see below),
-`set_attitude(False | "auto" | True)` (experimental, off by default); `run(save_to=None)`
+`set_sed("flat" | file | galsim.SED | None)` (the SED of every star, see below);
+`run(save_to=None)`
 (without a folder nothing is kept on disk: Piff's inputs go to a temporary folder, the
 result works in memory but cannot be reloaded); `initialize(save_to=None)` (Piff's
 initialization only, for a reference optimum without a fit; see "Reference optimum").
 
 `run` (one exposure, one SCA):
 1. image checks: `check_weights`, `check_orientation` (warns on a mirrored frame),
-   `check_finite`, and whether the telescope attitude is used (below);
+   `check_finite`;
 2. writes `catalog.fits` and `piff.yaml` (full Piff config; also runs with `piffify`, which
    uses one shape method for selection and fit);
 3. Piff Input (all detections) → Piff Select under the selection's shape method (selection
@@ -348,28 +351,13 @@ bandpass with each star's SED. A detection catalog has no SEDs, so one SED is as
 catalog (or points Piff to your file) and adds `sed_file_name`, `sed_wave_type`,
 `sed_flux_type` to Piff's input. `set_sed(None)` is only allowed with a monochromatic model.
 
-### Telescope attitude (RomanOptics orientation) — experimental
+### RomanOptics orientation
 
-**Needs GalSim and Piff changes that are not released.** With released GalSim and Piff it
-cannot be used and stays off; `attitude_support()` (`psf_fomo.piff_datafit`) returns what the
-installed versions lack (an empty list means both support it).
-
-`galsim.roman.getPSF` builds the optical PSF in arcsec along the SCA axes and must rotate it
-onto the sky. Released GalSim does this with the image WCS. The unreleased GalSim change can
-instead take the rotation from the telescope attitude (`boresight` = V1 axis,
-`telescope_PA` = position angle of V3).
-
-When enabled, with a RomanOptics model, `PiffDataFit` writes the image's attitude
-(`img.attitude`) into the RomanOptics block of `piff.yaml` as `boresight_ra`,
-`boresight_dec`, `telescope_pa` (degrees):
-
-- `set_attitude(False)` (default): never; GalSim orients the PSF from the WCS.
-- `set_attitude("auto")`: when the image has an attitude and the installed GalSim and Piff
-  support it; otherwise RomanOptics is oriented from the WCS (warning when only the software
-  is missing).
-- `set_attitude(True)`: required; `run` raises before doing anything if it cannot be used.
-
-`res.checks["attitude"]` records `requested`, `used` and the `values` passed.
+`galsim.roman.getPSF` builds the optical PSF along the SCA axes and must rotate it onto the
+sky. Piff's RomanOptics passes the image WCS (`getPSF(wcs=...)`): the rotation and any
+reflection come from the local WCS Jacobian, and the WCS distortion is removed from the PSF so
+that drawing through the WCS applies it once. GalSim can also take the rotation from the
+telescope attitude (`boresight`, `telescope_PA`), but Piff has no option to pass it.
 
 ## Results (`PiffDataFitResult`)
 

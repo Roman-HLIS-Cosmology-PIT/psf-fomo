@@ -39,7 +39,7 @@ sim.to_yaml("run01.yaml"); RomanSimulation.from_yaml("run01.yaml").run()
 | `set_chromatic('flat' \| sed_file \| galsim.SED \| None, wave_type, flux_type)` | one SED for all stars; `None` = monochromatic | chromatic, flat SED |
 | `set_noise('gaussian', sigma)` / `set_noise('roman-L1' \| 'roman-L2', effects)` | noise model | Gaussian, 1 e⁻ |
 | `set_wcs('simple' \| 'roman', ra, dec, pa, date)` | WCS | 0.11″ pixel scale |
-| `set_psf_model(spatial_interpolation, nominal_interp, n_waves)` | how the optical PSF is evaluated across the SCA and summed over the filter (below) | `'fast'`, `'bilinear'`, 10 |
+| `set_psf_model(spatial_interpolation, nominal_interp, n_waves)` | how the optical PSF is evaluated across the SCA and summed over the filter (below); `nominal_interp` = Piff's RomanOptics option (`bilinear3` = 3×3 grid of sample PSFs per SCA, `bilinear2` = 4 corners, ...; `direct` only with `'piff'`) | `'fast'`, `'bilinear3'`, 10 |
 
 ### Variations of the errors
 Every error (Zernikes, dilation, shear, MTF scale, kernel moments) can vary:
@@ -58,7 +58,7 @@ response applied once) → noise.
 
 | mode | optical PSF of a star | cost |
 |---|---|---|
-| `'fast'` (default) | Piff's `RomanOpticalModel`: galsim.roman PSFs at the SCA corners, blended with position weights (`nominal_interp`; `pupil_bin` = Piff's 4). Each chromatic corner PSF is summed over the filter (weighted by bandpass × SED) once per SCA and observation, into an achromatic effective PSF; stars blend the effective PSFs. | setup once per SCA and observation, then cheap per star |
+| `'fast'` (default) | Piff's `RomanOpticalModel`: galsim.roman PSFs at fixed sample points of the SCA (a 3×3 grid with the default `nominal_interp='bilinear3'`), blended with position weights (`pupil_bin` = Piff's 4). Each chromatic corner PSF is summed over the filter (weighted by bandpass × SED) once per SCA and observation, into an achromatic effective PSF; stars blend the effective PSFs. | setup once per SCA and observation, then cheap per star |
 | `'piff'` | the same corner blending, drawn exactly as Piff draws its chromatic model (corner PSFs × SED through the bandpass, GalSim's defaults) | every star sums each corner over the filter: slow |
 | `'exact'` | `galsim.roman.getPSF` at the star's own position (GalSim interpolates its design aberrations to the star), with the catalog's aberrations at the star, summed over the filter per star | per star |
 

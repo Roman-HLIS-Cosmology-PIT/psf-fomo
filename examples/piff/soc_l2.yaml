@@ -1,0 +1,113 @@
+# Piff configuration for Roman SOC L2 ASDF files: one ASDF file per SCA.
+#
+# Piff's RomanFiles input reads the image, the noise (ERR, VAR_POISSON), the gain and the
+# DQ mask from each file; no extension keys are needed.
+#
+# Run on one exposure:
+#     piffify soc_l2.yaml
+# or set the files on the command line (as run_piff_soc.sh does):
+#     piffify soc_l2.yaml "input.image_file_name=[l2/exp_wfi01_cal.asdf, l2/exp_wfi02_cal.asdf]" \
+#         input.cat_file_name=star_cats/stars_exp.fits output.file_name=exp.piff
+#
+# The files must be an explicit list (not a glob pattern): the chip number below is read
+# from each listed file.
+
+shape_method: wmom
+shape_weight_fwhm: 0.4    # arcsec
+
+input:
+    type: RomanFiles
+
+    image_file_name:
+        - soc_l2/r0003201001001001004_0001_wfi01_f158_cal.asdf
+        - soc_l2/r0003201001001001004_0001_wfi02_f158_cal.asdf
+        - soc_l2/r0003201001001001004_0001_wfi03_f158_cal.asdf
+
+    # 'uniform' = data + dumo (uniform-weight ramp fit); 'optimal' = data only.
+    ramp_fit: uniform
+    # good_dq_bits: 0      # DQ bits to allow; 0 rejects every flagged pixel
+
+    # The chip number of each image is its SCA, read from the file
+    # (meta.instrument.detector = 'WFI01' ... 'WFI18').
+    chipnum:
+        type: Eval
+        str: int(detector[3:])
+        sdetector:
+            type: ASDFValue
+            file_name: '@input.image_file_name'
+            path: roman.meta.instrument.detector
+
+    # One catalog for the whole exposure, with ra/dec columns.
+    cat_file_name: star_cats/stars_r0003201001001001004_0001.fits
+    ra_col: ra
+    dec_col: dec
+    # flag_col: psf_flag
+
+    bandpass:
+        type: RomanBandpass
+        name: H158
+
+    sky: sep
+    stamp_size: 25
+
+select:
+    min_snr: 50
+    max_snr_weight: 500
+    size_reject: 5
+    # max_pixel_cut: ...  # in the image's units (SOC L2 data are DN/s); set for your data
+    min_sep: 1.0
+    # reserve_frac: 0.1
+    # seed: 1234
+
+psf:
+    # Same model as pit_l2.yaml (see there for comments and the per-SCA alternative).
+    type: Sum
+
+    components:
+      -
+        type: Convolve
+        components:
+          -
+            type: RomanOptics
+            nproc: 18
+            chromatic: False
+            max_zernike: 12
+            aberration_prior_sigma: 3.e-3
+            aberration_interp: constant
+            nominal_interp: bilinear3
+          -
+            type: Simple          # charge diffusion
+            model:
+                type: GaussianMixture
+                weights: [0.17519, 0.53146, 0.29335]
+                sigmas: [0.0163104018, 0.029035545, 0.0516832701]
+            interp:
+                type: Fixed
+      -
+        type: Simple
+        model:
+            type: PixelGrid
+            scale: 0.11
+            size: 5
+        interp:
+            type: BasisPolynomial
+            order: 2
+
+    outliers:
+      -
+        type: Chisq
+        nsigma: 10
+        max_remove: 0.03
+      -
+        type: Centroid
+        max_offset: 0.2
+
+output:
+    dir: output
+    file_name: r0003201001001001004_0001.piff
+    stats:
+      -
+        type: ShapeCatalog
+        file_name: shapes_r0003201001001001004_0001.fits
+
+verbose: 2

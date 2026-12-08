@@ -1,5 +1,48 @@
 # Changelog
 
+## Branch `roman_cycle10` (unreleased)
+
+Works with the `roman_cycle10` branches of GalSim and Piff (Cycle 10 Roman reference data,
+installed with `galsim_download_roman`).
+
+- `galsim.roman.getWCS` calls use its new signature: the simulation's Roman WCS
+  (`set_wcs('roman', ..., pa=...)`) and `L2Image.check_orientation(pa_deg=...)` take the
+  position angle of the telescope V3 axis (GalSim's `telescope_PA`);
+  `check_orientation(pa_is_fpa=...)` was removed.
+- Piff configs written by psf-fomo use Piff's current key names (`image_ext`, `weight_ext`,
+  `badpix_ext`, `cat_ext`) and `ImageHeaderValue` for header values (`noise`, `gain`).
+- Removed `PiffDataFit.set_attitude` and `attitude_support()`: Piff's RomanOptics orients the
+  PSF from the image WCS and has no attitude options. `L2Image.attitude` is kept (recorded
+  only).
+- RomanOptics `nominal_interp` follows Piff's new options (`direct`, `bilinear2`,
+  `triangle2c`, `quadratic2c`, `bilinear3`, `spline3`, `bilinear5`) in
+  `PiffFitConfig.set_optics` and `RomanSimulation.set_psf_model`; the default is Piff's
+  `bilinear3` (3×3 grid of sample PSFs per SCA; was `bilinear`, the 4 corners). Piff's old
+  names `bilinear` / `five_point` (also in saved settings) are translated to `bilinear2` /
+  `quadratic2c`. `direct` is refused for the `'fast'` truth mode (use `'exact'`).
+- Default moments are `wmom` with a 0.4″ FWHM weight: `StarCatalog.select_stars` (new
+  `shape_weight_fwhm`; selections saved earlier keep `gauss`), `StarCatalog.measure` and
+  `measure_objects` (`algorithms=("wmom",)`).
+- New `psf_fomo.piff_run` (`docs/piff_run.md`): Piff runs on whole L2 exposures, HLIS PIT
+  ffov files (`'PIT-L2'`) or SOC L2 ASDF files (`'SOC-L2'`). `l2_input`, `piff_config`
+  (all SCAs fitted jointly by default, per SCA with `joint=False`), `PiffRun` (`run` as
+  `piffify`,
+  `initialize`, `write_yaml`, `from_yaml`), `PiffRunResult` (per-star and per-SCA tables,
+  `compute_moments`, `plot_mean_stamps`, `plot_sca_residuals`, `plot_moment_residuals`,
+  `plot_moment_field`), `load_piff_run`; `detect_stars` (SEP on every SCA as Piff reads the
+  images, one joint catalog), `flag_psf_stars` (`psf_flag` for Piff's `flag_col`),
+  `write_catalog`, `plot_size_mag`, `compare_runs` and `plot_compare` (e.g. initial vs
+  fitted model).
+- `utils.detect.measure_sources(..., to_world=None)`: optional pixel → sky function (for
+  images without a FITS WCS header).
+- `examples/psf_fomo/initial_check.py`: detection, catalog and initial model vs data with
+  the Piff configs of `examples/piff/`.
+- `examples/piff/`: plain Piff configurations (`pit_l2.yaml` for HLIS PIT ffov files,
+  `soc_l2.yaml` for SOC L2 ASDF files; RomanOptics convolved with the fixed charge
+  diffusion plus a PixelGrid; joint fits of all SCAs, per-SCA form described) and
+  SLURM scripts to run
+  `piffify` on many exposures.
+
 ## 0.1.0 (unreleased)
 
 First version shared with others.
@@ -57,4 +100,4 @@ First version shared with others.
   saved on the earlier flipped working copy are refused by `load_data_fit`.
 - Plot colors are named matplotlib colors; American spelling throughout.
 - `PiffDataFit.set_attitude` is off by default (experimental; needs unreleased GalSim/Piff
-  changes, see `attitude_support()`).
+  changes, see `attitude_support()`). (Removed on branch `roman_cycle10`.)
