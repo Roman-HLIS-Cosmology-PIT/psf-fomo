@@ -152,3 +152,111 @@ def test_example_config_initializes(pit_files):
     np.testing.assert_allclose([s.fit.flux for s in a.stars], [s.fit.flux for s in b.stars],
                                rtol=1e-10)
     assert res.sca_summary["niter"][0] >= 1
+
+
+def test_flag_psf_stars_keeps_gaia_and_locus_bits():
+    from psf_fomo.piff_run.detect import FLAG_NO_GAIA, FLAG_OFF_LOCUS
+    n = 10
+    cat = Table({"sca": np.ones(n, int), "ra": 10 + np.arange(n) * 1e-3, "dec": np.zeros(n),
+                 "flux_auto": np.full(n, 100.0), "snr_auto_bkg": np.full(n, 100.0),
+                 "r50": np.full(n, 1.2), "extract_flag": np.zeros(n, int),
+                 "psf_flag": np.zeros(n, np.int32)})
+    cat["psf_flag"][0] = FLAG_NO_GAIA
+    cat["psf_flag"][1] = FLAG_OFF_LOCUS | FLAG_LOW_SNR      # stale cut bit is recomputed
+    out = flag_psf_stars(cat, min_snr=20, size_nsigma=None)
+    assert out["psf_flag"][0] == FLAG_NO_GAIA
+    assert out["psf_flag"][1] == FLAG_OFF_LOCUS
+    assert np.all(out["psf_flag"][2:] == 0)
+
+
+def test_select_psf_locus_bits():
+    from psf_fomo.piff_run import select_psf_locus
+    from psf_fomo.piff_run.detect import FLAG_BAD_SIZE, FLAG_NO_GAIA, FLAG_OFF_LOCUS
+    rng = np.random.default_rng(2)
+    n = 60
+    cat = Table({"sca": np.repeat([3, 11], n // 2), "x": rng.uniform(1, 4088, n),
+                 "y": rng.uniform(1, 4088, n), "mag_auto": rng.uniform(-12, -8, n),
+                 "T_wmom_0.4": 0.03 * (1 + rng.normal(0, 0.01, n)),
+                 "flag_wmom_0.4": np.zeros(n, int), "gaia_match": np.ones(n, bool),
+                 "psf_flag": np.zeros(n, np.int32)})
+    cat["T_wmom_0.4"][0] = 0.06                              # galaxy-sized
+    cat["flag_wmom_0.4"][1] = 1                              # failed measurement
+    cat["gaia_match"][2] = False
+    cat["psf_flag"][2] = FLAG_NO_GAIA                        # not used by the locus
+    out, loci = select_psf_locus(cat)
+    assert set(loci) == {3, 11}
+    flag = np.asarray(out["psf_flag"])
+    assert flag[0] & FLAG_OFF_LOCUS and out["locus_reason"][0] == "off_locus"
+    assert flag[1] & FLAG_BAD_SIZE
+    assert flag[2] == FLAG_NO_GAIA and out["locus_reason"][2] == ""
+    assert np.sum(flag == 0) >= n - 6
+    # Too few stars on an SCA: warned, all its stars flagged off_locus.
+    few = cat[:3].copy()
+    few["sca"] = 7
+    with pytest.warns(UserWarning, match="no locus"):
+        out, loci = select_psf_locus(few, gaia_only=False)
+    assert loci == {} and np.all(out["psf_flag"] & FLAG_OFF_LOCUS)
+
+
+def test_observation_time_from_fits_header(tmp_path):
+    from astropy.io import fits
+    from psf_fomo.piff_run import observation_time
+    path = tmp_path / "ffov.fits"
+    header = fits.Header({"DATE-OBS": "2027-05-01T10:00:00"})
+    fits.HDUList([fits.PrimaryHDU(), fits.ImageHDU(np.zeros((4, 4)), header=header)]
+                 ).writeto(path)
+    when = observation_time({"image_file_name": str(path), "image_ext": [1]})
+    assert when.isot.startswith("2027-05-01T10:00:00")
+
+
+def test_gaia_moments_locus_on_ffov(pit_files):
+    pytest.importorskip("sep")
+    from psf_fomo.piff_run import match_gaia_stars, measure_stars, select_psf_locus
+    folder, ffov, truth_cat = pit_files
+    inp = l2_input("PIT-L2", ffov, folder / "gaia_cat.fits", "H158", scas=[3, 11, 16],
+                   stamp_size=21, flag_col="psf_flag")
+    cat = detect_stars(inp, verbose=False)
+    gaia = Table.read(truth_cat)
+    gaia["source_id"] = np.arange(len(gaia))
+    with pytest.warns(UserWarning, match="no observation time"):
+        cat = match_gaia_stars(cat, gaia_catalog=gaia, verbose=False)
+    assert np.sum(cat["gaia_match"]) == len(gaia)            # every injected star matched
+
+    cat = measure_stars(cat, inp)
+    matched = np.asarray(cat["gaia_match"], dtype=bool)
+    assert np.all(cat["flag_wmom_0.4"][matched] == 0)
+    T = np.asarray(cat["T_wmom_0.4"])[matched]
+    assert np.all(np.isfinite(T) & (T > 0))
+    assert np.all(np.isfinite(cat["mag_auto"][matched]))
+
+    cat, loci = select_psf_locus(cat)
+    assert set(loci) == {3, 11, 16}
+    assert set(cat["locus_reason"][~matched]) <= {""}
+    cat = flag_psf_stars(cat, min_snr=20, size_nsigma=None)
+    assert np.sum(cat["psf_flag"] == 0) >= 0.8 * len(gaia)
+    fig = plot_size_mag(cat, size="T_wmom_0.4", sca=11)
+    assert len(fig.axes[0].collections) == 3                 # detections, Gaia, candidates
+    loci[11].plot()
+
+
+def test_piff_property_cols_do_not_follow_radec_rows(pit_files):
+    """Piff keeps each image's rows of an ra/dec catalog for the positions but reads
+    property_cols from the uncut catalog (measure_stars matches by position instead);
+    flag_col is applied before that and is correct."""
+    import piff
+    folder, ffov, truth_cat = pit_files
+    truth = Table.read(truth_cat)
+    truth["row"] = np.arange(len(truth))
+    truth["flag"] = np.zeros(len(truth), int)
+    truth["flag"][16:32] = 1                                  # all stars of SCA 11
+    path = folder / "rows.fits"
+    truth.write(path, overwrite=True)
+    inp = l2_input("PIT-L2", ffov, path, "H158", scas=[3, 11, 16], stamp_size=21,
+                   property_cols=["row"])
+    objects, _, _, _ = piff.Input.process(inp, {"input": inp}, logger=piff.setup_logger(0))
+    rows = {c: sorted(int(o.data.properties["row"]) for o in objects
+                      if o.data.properties["chipnum"] == c) for c in (3, 11, 16)}
+    assert rows[3] == list(range(16)) and rows[16] == list(range(16))   # not 32..47
+    inp["flag_col"] = "flag"
+    objects, _, _, _ = piff.Input.process(inp, {"input": inp}, logger=piff.setup_logger(0))
+    assert {o.data.properties["chipnum"] for o in objects} == {3, 16}

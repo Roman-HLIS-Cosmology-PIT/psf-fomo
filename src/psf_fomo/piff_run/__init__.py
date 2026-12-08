@@ -15,15 +15,19 @@ and `PiffRun.run` gives the same PSF as ``piffify`` on that config.
   file and its config.
 - `detect_stars`, `flag_psf_stars`, `write_catalog` (`psf_fomo.piff_run.detect`): one
   joint star catalog of an exposure (SEP on every SCA, read as Piff reads it), with a
-  ``psf_flag`` column for Piff's ``flag_col``.
+  ``psf_flag`` column for Piff's ``flag_col``; `match_gaia_stars`, `measure_stars`
+  (moments on Piff's stamps) and `select_psf_locus` (size–magnitude locus per SCA) for a
+  Gaia-based selection.
 
 Plain Piff configs and batch scripts for the same inputs: ``examples/piff/``.
 """
 from .config import DATA_TYPES, l2_input, piff_config
-from .detect import detect_stars, flag_psf_stars, read_images, write_catalog
+from .detect import (detect_stars, flag_psf_stars, match_gaia_stars, measure_stars,
+                     observation_time, read_images, select_psf_locus, write_catalog)
 from .plotting import compare_runs, plot_compare, plot_size_mag
 from .run import PiffRun, PiffRunResult, load_piff_run
 
 __all__ = ["DATA_TYPES", "l2_input", "piff_config", "PiffRun", "PiffRunResult",
-           "load_piff_run", "detect_stars", "flag_psf_stars", "read_images",
+           "load_piff_run", "detect_stars", "flag_psf_stars", "match_gaia_stars",
+           "measure_stars", "observation_time", "select_psf_locus", "read_images",
            "write_catalog", "plot_size_mag", "compare_runs", "plot_compare"]

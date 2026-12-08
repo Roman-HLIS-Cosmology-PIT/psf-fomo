@@ -33,6 +33,11 @@ installed with `galsim_download_roman`).
   images, one joint catalog), `flag_psf_stars` (`psf_flag` for Piff's `flag_col`),
   `write_catalog`, `plot_size_mag`, `compare_runs` and `plot_compare` (e.g. initial vs
   fitted model).
+- `piff_run`: Gaia-based PSF star selection on the joint catalog: `match_gaia_stars`
+  (`observation_time`, `query_gaia_catalog`), `measure_stars` (moments on Piff's stamps),
+  `select_psf_locus` (size–magnitude locus per SCA); new `psf_flag` bits 128–2048;
+  `flag_psf_stars` keeps bits it does not set; `plot_size_mag` takes any size and
+  magnitude column and one SCA.
 - `utils.detect.measure_sources(..., to_world=None)`: optional pixel → sky function (for
   images without a FITS WCS header).
 - `examples/psf_fomo/initial_check.py`: detection, catalog and initial model vs data with

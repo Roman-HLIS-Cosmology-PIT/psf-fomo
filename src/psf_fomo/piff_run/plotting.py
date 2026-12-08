@@ -199,23 +199,60 @@ def plot_compare(results, labels=None, algorithm=None, which="fit", bins=20):
     return fig
 
 
-def plot_size_mag(catalog, ax=None):
-    """Half-light radius vs instrumental magnitude of a `detect_stars` catalog, with the
-    PSF star candidates (``psf_flag == 0``) marked when the column is there."""
+def plot_size_mag(catalog, size="r50", mag=None, sca=None, ax=None):
+    """Size vs magnitude of a `detect_stars` catalog: all detections, the Gaia matches
+    (when matched) and the PSF star candidates (``psf_flag == 0``, when flagged).
+
+    Parameters
+    ----------
+    catalog : astropy.table.Table
+        `detect_stars` output, possibly with `match_gaia_stars`, `measure_stars`,
+        `select_psf_locus` and `flag_psf_stars` columns.
+    size : str
+        Size column: ``'r50'`` [pix] (default) or a `measure_stars` column such as
+        ``'T_wmom_0.4'`` [arcsec²]; measurements with ``flag_<a>`` ≠ 0 are left out.
+    mag : str, optional
+        Magnitude column. Default ``'mag_auto'`` when present, else −2.5 log10 ``flux_auto``.
+    sca : int, optional
+        Plot only this SCA. Default all.
+    ax : matplotlib.axes.Axes, optional
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+    """
+    if sca is not None:
+        catalog = catalog[np.asarray(catalog["sca"]) == sca]
     if ax is None:
         _, ax = plt.subplots(figsize=(6, 4.5))
-    flux = np.asarray(catalog["flux_auto"], dtype=float)
-    r50 = np.asarray(catalog["r50"], dtype=float)
-    good = np.isfinite(flux) & (flux > 0) & np.isfinite(r50)
-    mag = np.full(len(flux), np.nan)
-    mag[good] = -2.5 * np.log10(flux[good])
-    ax.scatter(mag[good], r50[good], s=3, color="gray", alpha=0.5, label="detections")
+    if mag is None and "mag_auto" not in catalog.colnames:
+        flux = np.asarray(catalog["flux_auto"], dtype=float)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            m = np.where(flux > 0, -2.5 * np.log10(flux), np.nan)
+        xlabel = "−2.5 log10(flux_auto)"
+    else:
+        xlabel = mag or "mag_auto"
+        m = np.asarray(catalog[xlabel], dtype=float)
+    s = np.asarray(catalog[size], dtype=float)
+    good = np.isfinite(m) & np.isfinite(s) & (s > 0)
+    for prefix in ("T_", "sigma_"):
+        if size.startswith(prefix) and f"flag_{size[len(prefix):]}" in catalog.colnames:
+            good &= np.asarray(catalog[f"flag_{size[len(prefix):]}"]) == 0
+    ax.scatter(m[good], s[good], s=3, color="gray", alpha=0.5,
+               label=f"detections ({int(good.sum())})")
+    if "gaia_match" in catalog.colnames:
+        sel = good & np.asarray(catalog["gaia_match"], dtype=bool)
+        ax.scatter(m[sel], s[sel], s=5, color="steelblue",
+                   label=f"Gaia matches ({int(sel.sum())})")
     if "psf_flag" in catalog.colnames:
         sel = good & (np.asarray(catalog["psf_flag"]) == 0)
-        ax.scatter(mag[sel], r50[sel], s=5, color="crimson",
+        ax.scatter(m[sel], s[sel], s=6, color="crimson",
                    label=f"PSF star candidates ({int(sel.sum())})")
-    ax.set_xlabel("−2.5 log10(flux_auto)")
-    ax.set_ylabel("r50 [pix]")
-    ax.set_ylim(0, np.nanpercentile(r50[good], 99) if np.any(good) else 5)
+    unit = getattr(catalog[size], "unit", None)
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(f"{size} [{unit or 'pix'}]" if size == "r50" or unit else size)
+    if np.any(good):
+        ax.set_ylim(0, 1.2 * np.nanpercentile(s[good], 99))
+    ax.set_title("all SCAs" if sca is None else f"SCA {sca}")
     ax.legend(fontsize=8)
     return ax.figure

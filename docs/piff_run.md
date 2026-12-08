@@ -44,8 +44,46 @@ The locus is the most common `r50` of the detections passing the other cuts, wit
 from their scaled MAD. Piff skips rows with `psf_flag != 0` when the input has
 `flag_col='psf_flag'`; its own `select` cuts still apply.
 
-`write_catalog(catalog, path)` writes it as FITS; `plot_size_mag(catalog)` shows `r50`
-against instrumental magnitude with the candidates marked. Needs `sep`.
+`flag_psf_stars` recomputes only its own bits (1–64) and keeps the ones set by the steps
+below.
+
+### Gaia stars and the size–magnitude locus
+
+A cleaner selection keeps only Gaia stars and selects them on a moment size measured on the
+stamps Piff fits:
+
+```python
+cat = detect_stars(inp)
+cat = match_gaia_stars(cat, gaia_catalog=None, obs_time=observation_time(inp))
+cat = measure_stars(cat, inp)                               # T_wmom_0.4, mag_auto, ...
+cat, loci = select_psf_locus(cat, size="T_wmom_0.4", mag_max=None)
+cat = flag_psf_stars(cat, min_snr=20, min_sep=1.0, size_nsigma=None)
+write_catalog(cat, "stars.fits")
+loci[11].plot(); plot_size_mag(cat, size="T_wmom_0.4")
+```
+
+- `match_gaia_stars(catalog, gaia_catalog=None, obs_time=None, radius_arcsec=0.11,
+  margin_arcsec=10)`: `psf_fomo.utils.detect.match_gaia` (mutual nearest neighbors, Gaia
+  proper motion moved to `obs_time`). Gaia is queried from the archive per SCA
+  (`query_gaia_catalog`; needs `astroquery` and network access) unless a Gaia table or file
+  is given. Unmatched detections get bit 128 (`no_gaia`).
+- `observation_time(input)`: `DATE-OBS` / `MJD-OBS` of the FITS headers, or the start time
+  of the first SOC ASDF file; None (with a warning in the match) when missing.
+- `measure_stars(catalog, input, algorithms=("wmom",), wmom_fwhm=(0.4,), zeropoint=0)`:
+  Piff's input cuts the stamps (same stamp size, sky, mask and weights as the fit) and
+  `psf_fomo.moments.measure.measure_star` measures them: `T_<a>` [arcsec²], `sigma_<a>`
+  [arcsec], `e1_<a>`, `e2_<a>`, `flux_<a>`, `flag_<a>` (−1 = no stamp), and
+  `mag_auto` = `zeropoint` − 2.5 log10 `flux_auto`.
+- `select_psf_locus(catalog, size="T_wmom_0.4", mag="mag_auto", order=1, k=3, mag_max=None,
+  bright_limit=None, gaia_only=True, **settings)`: `psf_fomo.piff_datafit.locus.select_locus`
+  on each SCA (locus center a polynomial of the position, band ±k robust σ, saturation turn
+  detected from the data). Bits: 256 off locus, 512 saturated, 1024 fainter than `mag_max`,
+  2048 size not measured; an SCA with too few stars for a locus gets 256 for all its stars
+  (with a warning). Returns the catalog (with `locus_reason`) and `{sca: LocusResult}`.
+
+`write_catalog(catalog, path)` writes it as FITS; `plot_size_mag(catalog, size="r50",
+mag=None, sca=None)` shows size against magnitude (`mag_auto` when present) with the Gaia
+matches and the candidates marked. Needs `sep`.
 
 ## Full config
 
